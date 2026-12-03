@@ -1,0 +1,111 @@
+# GERADO por scripts/gen-slo-rules.py. Não edite à mão: rode `make rules-gen`.
+
+groups:
+  - name: slo-checkout-availability
+    interval: 30s
+    rules:
+      - record: slo:checkout_availability:error_ratio_rate5m
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[5m])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[5m]))
+      - record: slo:checkout_availability:error_ratio_rate30m
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[30m])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[30m]))
+      - record: slo:checkout_availability:error_ratio_rate1h
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[1h])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[1h]))
+      - record: slo:checkout_availability:error_ratio_rate2h
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[2h])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[2h]))
+      - record: slo:checkout_availability:error_ratio_rate6h
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[6h])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[6h]))
+      - record: slo:checkout_availability:error_ratio_rate1d
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[1d])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[1d]))
+      - record: slo:checkout_availability:error_ratio_rate3d
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[3d])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[3d]))
+      - record: slo:checkout_availability:error_ratio_rate30d
+        expr: |
+          (sum(rate(http_requests_total{job="checkout-api",route="/api/checkout",code=~"5.."}[30d])) or vector(0))
+          /
+          sum(rate(http_requests_total{job="checkout-api",route="/api/checkout"}[30d]))
+      # Fração do error budget de 30 dias que resta: 1 = intacto, 0 = esgotado, < 0 = estourado.
+      - record: slo:checkout_availability:error_budget_remaining
+        expr: 1 - (slo:checkout_availability:error_ratio_rate30d / (1 - 0.995))
+  - name: slo-checkout-latency
+    interval: 30s
+    rules:
+      - record: slo:checkout_latency:error_ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[5m]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[5m]))
+          )
+      - record: slo:checkout_latency:error_ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[30m]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[30m]))
+          )
+      - record: slo:checkout_latency:error_ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[1h]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[1h]))
+          )
+      - record: slo:checkout_latency:error_ratio_rate2h
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[2h]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[2h]))
+          )
+      - record: slo:checkout_latency:error_ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[6h]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[6h]))
+          )
+      - record: slo:checkout_latency:error_ratio_rate1d
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[1d]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[1d]))
+          )
+      - record: slo:checkout_latency:error_ratio_rate3d
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[3d]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[3d]))
+          )
+      - record: slo:checkout_latency:error_ratio_rate30d
+        expr: |
+          1 - (
+            sum(rate(http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",le="0.3"}[30d]))
+            /
+            sum(rate(http_request_duration_seconds_count{job="checkout-api",route="/api/checkout"}[30d]))
+          )
+      # Fração do error budget de 30 dias que resta: 1 = intacto, 0 = esgotado, < 0 = estourado.
+      - record: slo:checkout_latency:error_budget_remaining
+        expr: 1 - (slo:checkout_latency:error_ratio_rate30d / (1 - 0.99))

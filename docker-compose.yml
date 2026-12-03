@@ -1,0 +1,96 @@
+# Laboratório de SRE: make up (ou docker compose up -d --build --wait)
+#   Grafana       http://localhost:3000  (dashboard "Checkout: SLOs e error budget")
+#   Prometheus    http://localhost:9090
+#   Alertmanager  http://localhost:9093
+#   Alertas       docker compose logs -f alert-sink
+x-app: &app
+  build: .
+  image: sre-observability-lab:local
+  restart: unless-stopped
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+
+# A imagem distroless não tem shell nem curl: o probe é o labtool.
+x-health: &health
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 10s
+
+services:
+  checkout-api:
+    <<: *app
+    entrypoint: ["/usr/local/bin/checkout-api", "-listen", ":8080", "-admin", ":8081"]
+    ports:
+      - "8080:8080"
+      # A porta de chaos só fica acessível a partir da própria máquina.
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/usr/local/bin/labtool", "probe", "http://localhost:8080/healthz"]
+
+  loadgen:
+    <<: *app
+    entrypoint: ["/usr/local/bin/loadgen", "-target", "http://checkout-api:8080/api/checkout", "-rps", "20"]
+    depends_on:
+      checkout-api: {condition: service_healthy}
+
+  alert-sink:
+    <<: *app
+    entrypoint: ["/usr/local/bin/alert-sink", "-listen", ":9099"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/usr/local/bin/labtool", "probe", "http://localhost:9099/healthz"]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus/data
+      - --storage.tsdb.retention.time=15d
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+    depends_on:
+      checkout-api: {condition: service_healthy}
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports: ["9093:9093"]
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://localhost:9093/-/ready"]
+    depends_on:
+      alert-sink: {condition: service_healthy}
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      # Laboratório local: qualquer visitante pode editar painéis e usar o Explore.
+      # O painel provisionado não é sobrescrito; use "Save as" para guardar uma cópia.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/checkout-slo.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+    depends_on:
+      prometheus: {condition: service_healthy}
+
+volumes:
+  prometheus-data:

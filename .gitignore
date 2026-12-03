@@ -1,0 +1,4 @@
+/dist/
+chaos/journal.log
+*.out
+/results/

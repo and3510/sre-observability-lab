@@ -1,0 +1,95 @@
+# GERADO por scripts/gen-slo-rules.py. Não edite à mão: rode `make rules-gen`.
+
+groups:
+  - name: slo-checkout-alerts
+    rules:
+      - alert: CheckoutAvailabilityBudgetBurnFast
+        expr: |
+          (
+            slo:checkout_availability:error_ratio_rate1h > (14.4 * (1 - 0.995))
+            and
+            slo:checkout_availability:error_ratio_rate5m > (14.4 * (1 - 0.995))
+          )
+          or
+          (
+            slo:checkout_availability:error_ratio_rate6h > (6 * (1 - 0.995))
+            and
+            slo:checkout_availability:error_ratio_rate30m > (6 * (1 - 0.995))
+          )
+        for: 2m
+        labels:
+          severity: critical
+          slo: checkout-availability
+        annotations:
+          summary: "Disponibilidade do checkout queimando o error budget a 14.4x ou 6x o ritmo sustentável"
+          runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutAvailabilityBudgetBurnFast.md"
+      - alert: CheckoutAvailabilityBudgetBurnSlow
+        expr: |
+          (
+            slo:checkout_availability:error_ratio_rate1d > (3 * (1 - 0.995))
+            and
+            slo:checkout_availability:error_ratio_rate2h > (3 * (1 - 0.995))
+          )
+          or
+          (
+            slo:checkout_availability:error_ratio_rate3d > (1 * (1 - 0.995))
+            and
+            slo:checkout_availability:error_ratio_rate6h > (1 * (1 - 0.995))
+          )
+        for: 15m
+        labels:
+          severity: warning
+          slo: checkout-availability
+        annotations:
+          summary: "Disponibilidade do checkout queimando o error budget a 3x ou 1x o ritmo sustentável"
+          runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutAvailabilityBudgetBurnSlow.md"
+      - alert: CheckoutLatencyBudgetBurnFast
+        expr: |
+          (
+            slo:checkout_latency:error_ratio_rate1h > (14.4 * (1 - 0.99))
+            and
+            slo:checkout_latency:error_ratio_rate5m > (14.4 * (1 - 0.99))
+          )
+          or
+          (
+            slo:checkout_latency:error_ratio_rate6h > (6 * (1 - 0.99))
+            and
+            slo:checkout_latency:error_ratio_rate30m > (6 * (1 - 0.99))
+          )
+        for: 2m
+        labels:
+          severity: critical
+          slo: checkout-latency
+        annotations:
+          summary: "Latência do checkout queimando o error budget a 14.4x ou 6x o ritmo sustentável"
+          runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutLatencyBudgetBurnFast.md"
+      - alert: CheckoutLatencyBudgetBurnSlow
+        expr: |
+          (
+            slo:checkout_latency:error_ratio_rate1d > (3 * (1 - 0.99))
+            and
+            slo:checkout_latency:error_ratio_rate2h > (3 * (1 - 0.99))
+          )
+          or
+          (
+            slo:checkout_latency:error_ratio_rate3d > (1 * (1 - 0.99))
+            and
+            slo:checkout_latency:error_ratio_rate6h > (1 * (1 - 0.99))
+          )
+        for: 15m
+        labels:
+          severity: warning
+          slo: checkout-latency
+        annotations:
+          summary: "Latência do checkout queimando o error budget a 3x ou 1x o ritmo sustentável"
+          runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutLatencyBudgetBurnSlow.md"
+      # Sem dados, todos os alertas acima ficam mudos. Esse aqui avisa.
+      - alert: CheckoutSLIMissing
+        expr: absent(http_requests_total{job="checkout-api",route="/api/checkout"})
+        for: 5m
+        labels:
+          severity: warning
+          slo: checkout-availability
+        annotations:
+          summary: "Nenhuma métrica de requisição da checkout-api: os alertas de SLO estão cegos"
+          runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutSLIMissing.md"

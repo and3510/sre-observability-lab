@@ -1,0 +1,145 @@
+# Testes unitários dos SLOs: promtool test rules prometheus/tests/slo_test.yml
+#
+# Cada bloco simula um cenário de tráfego e confere quais alertas disparam e
+# quando. É assim que se prova que um alerta funciona antes de precisar dele.
+rule_files:
+  - ../rules/slo-recording.yml
+  - ../rules/slo-alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  # ------------------------------------------------------------------
+  # Cenário 1: serviço saudável, sem nenhum 5xx e 0,5% de lentidão.
+  # Nenhum alerta, SLI em zero (graças ao "or vector(0)") e budget intacto.
+  - name: saudavel
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout-api",route="/api/checkout",method="GET",code="200"}'
+        values: '0+1000x120'
+      - series: 'http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",method="GET",le="0.3"}'
+        values: '0+995x120'
+      - series: 'http_request_duration_seconds_count{job="checkout-api",route="/api/checkout",method="GET"}'
+        values: '0+1000x120'
+    promql_expr_test:
+      - expr: slo:checkout_availability:error_ratio_rate5m
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:checkout_availability:error_ratio_rate5m'
+            value: 0
+      - expr: slo:checkout_availability:error_budget_remaining
+        eval_time: 30m
+        exp_samples:
+          - labels: 'slo:checkout_availability:error_budget_remaining'
+            value: 1
+    alert_rule_test:
+      - { eval_time: 60m, alertname: CheckoutAvailabilityBudgetBurnFast, exp_alerts: [] }
+      - { eval_time: 60m, alertname: CheckoutAvailabilityBudgetBurnSlow, exp_alerts: [] }
+      - { eval_time: 60m, alertname: CheckoutLatencyBudgetBurnFast, exp_alerts: [] }
+      - { eval_time: 60m, alertname: CheckoutLatencyBudgetBurnSlow, exp_alerts: [] }
+      - { eval_time: 60m, alertname: CheckoutSLIMissing, exp_alerts: [] }
+
+  # ------------------------------------------------------------------
+  # Cenário 2: incidente. 20% de erros = 40x o ritmo sustentável.
+  # Deve acordar alguém (page) em poucos minutos.
+  - name: queima-rapida-disponibilidade
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout-api",route="/api/checkout",method="GET",code="200"}'
+        values: '0+800x60'
+      - series: 'http_requests_total{job="checkout-api",route="/api/checkout",method="GET",code="503"}'
+        values: '0+200x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CheckoutAvailabilityBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: checkout-availability
+            exp_annotations:
+              summary: "Disponibilidade do checkout queimando o error budget a 14.4x ou 6x o ritmo sustentável"
+              runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutAvailabilityBudgetBurnFast.md"
+      # O alerta lento ainda está pendente (for: 15m)...
+      - eval_time: 10m
+        alertname: CheckoutAvailabilityBudgetBurnSlow
+        exp_alerts: []
+      # ...e dispara depois. O Alertmanager inibe o warning quando há critical do mesmo SLO.
+      - eval_time: 30m
+        alertname: CheckoutAvailabilityBudgetBurnSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: checkout-availability
+            exp_annotations:
+              summary: "Disponibilidade do checkout queimando o error budget a 3x ou 1x o ritmo sustentável"
+              runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutAvailabilityBudgetBurnSlow.md"
+
+  # ------------------------------------------------------------------
+  # Cenário 3: degradação lenta. 2% de erros = 4x o ritmo sustentável.
+  # Não justifica acordar ninguém, mas precisa virar ticket.
+  - name: queima-lenta-disponibilidade
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout-api",route="/api/checkout",method="GET",code="200"}'
+        values: '0+980x60'
+      - series: 'http_requests_total{job="checkout-api",route="/api/checkout",method="GET",code="500"}'
+        values: '0+20x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CheckoutAvailabilityBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: CheckoutAvailabilityBudgetBurnSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: checkout-availability
+            exp_annotations:
+              summary: "Disponibilidade do checkout queimando o error budget a 3x ou 1x o ritmo sustentável"
+              runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutAvailabilityBudgetBurnSlow.md"
+
+  # ------------------------------------------------------------------
+  # Cenário 4: tudo responde 200, mas metade passa de 300 ms.
+  # O SLO de disponibilidade não vê nada; o de latência dispara.
+  - name: queima-rapida-latencia
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout-api",route="/api/checkout",method="GET",code="200"}'
+        values: '0+1000x60'
+      - series: 'http_request_duration_seconds_bucket{job="checkout-api",route="/api/checkout",method="GET",le="0.3"}'
+        values: '0+500x60'
+      - series: 'http_request_duration_seconds_count{job="checkout-api",route="/api/checkout",method="GET"}'
+        values: '0+1000x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CheckoutAvailabilityBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: CheckoutLatencyBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: checkout-latency
+            exp_annotations:
+              summary: "Latência do checkout queimando o error budget a 14.4x ou 6x o ritmo sustentável"
+              runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutLatencyBudgetBurnFast.md"
+
+  # ------------------------------------------------------------------
+  # Cenário 5: a métrica sumiu (deploy quebrou o /metrics, job renomeado...).
+  - name: sli-ausente
+    interval: 1m
+    input_series:
+      - series: 'up{job="checkout-api",instance="checkout-api:8080"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CheckoutSLIMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: checkout-availability
+              job: checkout-api
+              route: /api/checkout
+            exp_annotations:
+              summary: "Nenhuma métrica de requisição da checkout-api: os alertas de SLO estão cegos"
+              runbook_url: "https://github.com/and3510/sre-observability-lab/blob/main/runbooks/CheckoutSLIMissing.md"
